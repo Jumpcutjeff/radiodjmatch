@@ -171,7 +171,7 @@ export default function Home() {
               to="/register?type=station"
               className="w-full sm:w-auto inline-flex items-center justify-center px-6 py-3 border border-gray-300 text-base font-semibold rounded-xl text-primary-navy bg-white hover:bg-gray-50 shadow-sm transition-all cursor-pointer"
             >
-              I'm a Station — Post Jobs
+              I'm a Station — Post Openings
             </Link>
           </div>
         </div>
@@ -231,7 +231,7 @@ export default function Home() {
             </div>
             <h3 className="text-lg font-semibold text-primary-navy">Connect Safely</h3>
             <p className="text-gray-500 text-sm">
-              Send messages through our blind relay. Emails are routed server-side, protecting contact info.
+              Send messages securely through our relay system protecting contact info.
             </p>
           </div>
         </div>
