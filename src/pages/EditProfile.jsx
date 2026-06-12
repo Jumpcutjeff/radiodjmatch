@@ -698,6 +698,9 @@ export default function EditProfile() {
                   className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-lg shadow-sm focus:outline-none focus:ring-accent-red focus:border-accent-red text-sm"
                   placeholder="https://soundcloud.com/you/demo"
                 />
+                <span className="text-xs text-gray-500 block mt-1.5">
+                  ⚠️ Please submit edited/scoped demo. Full shows aren't recommended.
+                </span>
               </div>
             )}
 
