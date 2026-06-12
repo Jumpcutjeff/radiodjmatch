@@ -3,12 +3,12 @@ import React, { useEffect, useState } from "react";
 // --- Custom Ad Inventory ---
 const horizontalAds = [
   {
-    imageUrl: "https://www.radiodjmatch.com/ads/shop2_horz.jpg",
+    imageUrl: "/shop2_horz.jpg",
     linkUrl: "https://studio.radiodjdude.com/shop",
     altText: "Save time and boost creativity with cool radio tools!",
   },
   {
-    imageUrl: "https://www.radiodjmatch.com/ads/xxx80s_horiz.jpg",
+    imageUrl: "/xxx80s_horiz.jpg",
     linkUrl: "https://xxx80s.com",
     altText: "Totally rad 80s music on XXX80s.com!",
   },
@@ -16,12 +16,12 @@ const horizontalAds = [
 
 const squareAds = [
   {
-    imageUrl: "https://www.radiodjmatch.com/ads/shop1_sqr.jpg",
+    imageUrl: "/shop1_sqr.jpg",
     linkUrl: "https://studio.radiodjdude.com/shop",
     altText: "Save time and boost creativity with cool radio tools!",
   },
   {
-    imageUrl: "https://www.radiodjmatch.com/ads/xxx80s_sqr.jpg",
+    imageUrl: "/xxx80s_sqr.jpg",
     linkUrl: "https://xxx80s.com",
     altText: "Totally rad 80s music on XXX80s.com!",
   },
