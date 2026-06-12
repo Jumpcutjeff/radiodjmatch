@@ -4,7 +4,7 @@ import { db } from "../firebase";
 import { collection, addDoc } from "firebase/firestore";
 import { X, Mail, CheckCircle2, AlertCircle } from "lucide-react";
 
-export default function ContactModal({ isOpen, onClose, recipientUid, recipientType, recipientName, opportunityTitle }) {
+export default function ContactModal({ isOpen, onClose, recipientUid, recipientStationId, recipientType, recipientName, opportunityTitle }) {
   const { user, userDoc } = useAuth();
 
   const [senderName, setSenderName] = useState(userDoc?.displayName || user?.displayName || "");
@@ -33,6 +33,7 @@ export default function ContactModal({ isOpen, onClose, recipientUid, recipientT
         senderName: senderName.trim(),
         senderEmail: senderEmail.trim(), // Stored in private firestore fields, serverless Cloud Function retrieves/uses it
         recipientUid,
+        recipientStationId: recipientStationId || null,
         subject: opportunityTitle 
           ? `RadioDJ Match Inquiry: ${opportunityTitle}` 
           : `RadioDJ Match Connection: Message from ${senderName.trim()}`,

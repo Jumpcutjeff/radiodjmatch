@@ -21,7 +21,7 @@ export default function Stations() {
         // 1. Fetch all stations
         const stationsRef = collection(db, "stationProfiles");
         const stationsSnap = await getDocs(stationsRef);
-        const stationsList = stationsSnap.docs.map(doc => ({ uid: doc.id, ...doc.data() }));
+        const stationsList = stationsSnap.docs.map(doc => ({ stationId: doc.id, uid: doc.id, ...doc.data() }));
 
         // 2. Fetch all active opportunities to aggregate open position counts client-side (avoids Firebase joins)
         const oppsRef = collection(db, "opportunities");
@@ -30,8 +30,9 @@ export default function Stations() {
         const counts = {};
         oppsSnap.forEach((doc) => {
           const data = doc.data();
-          if (data.status === "active" && data.stationUid) {
-            counts[data.stationUid] = (counts[data.stationUid] || 0) + 1;
+          const targetStationId = data.stationId || data.stationUid;
+          if (data.status === "active" && targetStationId) {
+            counts[targetStationId] = (counts[targetStationId] || 0) + 1;
           }
         });
 
@@ -133,10 +134,10 @@ export default function Stations() {
           ) : filteredStations.length > 0 ? (
             <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-6">
               {filteredStations.map((station) => {
-                const openCount = opportunityCounts[station.uid] || 0;
+                const openCount = opportunityCounts[station.stationId] || 0;
                 return (
                   <div
-                    key={station.uid}
+                    key={station.stationId}
                     className="bg-white border border-gray-150 rounded-2xl overflow-hidden shadow-xs hover:border-accent-red hover:shadow transition-all duration-200 flex flex-col justify-between"
                   >
                     <div className="p-5 space-y-4">
@@ -184,7 +185,7 @@ export default function Stations() {
                     {/* Bottom Actions */}
                     <div className="border-t border-gray-100 p-4 bg-gray-50/50 flex justify-end">
                       <Link
-                        to={`/stations/${station.uid}`}
+                        to={`/stations/${station.stationId}`}
                         className="px-4 py-2 bg-white border border-gray-300 hover:border-accent-red hover:text-accent-red rounded-lg text-sm font-semibold shadow-xs transition-colors"
                       >
                         View Station Profile

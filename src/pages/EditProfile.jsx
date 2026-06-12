@@ -34,6 +34,10 @@ export default function EditProfile() {
   const [loading, setLoading] = useState(false);
   const [imageUploading, setImageUploading] = useState(false);
 
+  // Station/Mode specific states
+  const [stationId, setStationId] = useState(null);
+  const [isEditMode, setIsEditMode] = useState(false);
+
   // Common Profile States
   const [displayName, setDisplayName] = useState("");
   const [contactEmail, setContactEmail] = useState("");
@@ -64,67 +68,133 @@ export default function EditProfile() {
 
       setLoading(true);
       try {
-        const docId = targetUid;
+        const paramStationId = searchParams.get("stationId");
+        const action = searchParams.get("action");
         
         let accountType = userDoc.accountType;
         let authDisplayName = userDoc.displayName || user.displayName || "";
         let authEmail = user.email || "";
 
         // If admin is editing another user, load their user doc first
-        if (docId !== user.uid) {
-          const userMetaRef = doc(db, "users", docId);
+        if (isAdmin && paramUid) {
+          const userMetaRef = doc(db, "users", paramUid);
           const userMetaSnap = await getDoc(userMetaRef);
-          if (!userMetaSnap.exists()) {
-            setErrorMessage("Target user account metadata not found.");
-            setLoading(false);
-            return;
+          if (userMetaSnap.exists()) {
+            const metaData = userMetaSnap.data();
+            accountType = metaData.accountType;
+            authDisplayName = metaData.displayName || "";
+            authEmail = metaData.email || "";
           }
-          const metaData = userMetaSnap.data();
-          accountType = metaData.accountType;
-          authDisplayName = metaData.displayName || "";
-          authEmail = metaData.email || "";
         }
 
         setTargetAccountType(accountType);
-        const collectionName = accountType === "dj" ? "djProfiles" : "stationProfiles";
 
-        // Fetch Public Profile
-        const publicDocRef = doc(db, collectionName, docId);
-        const publicSnap = await getDoc(publicDocRef);
+        if (accountType === "dj") {
+          setIsEditMode(true);
+          const collectionName = "djProfiles";
+          const docId = targetUid;
 
-        // Fetch Private Contact Email
-        const privateDocRef = doc(db, collectionName, docId, "private", "contact");
-        const privateSnap = await getDoc(privateDocRef);
+          // Fetch Public Profile
+          const publicDocRef = doc(db, collectionName, docId);
+          const publicSnap = await getDoc(publicDocRef);
 
-        if (publicSnap.exists()) {
-          const data = publicSnap.data();
-          setImageUrl(data.photo || data.logo || "");
+          // Fetch Private Contact Email
+          const privateDocRef = doc(db, collectionName, docId, "private", "contact");
+          const privateSnap = await getDoc(privateDocRef);
 
-          if (accountType === "dj") {
-            setDisplayName(data.name || authDisplayName || "");
+          if (publicSnap.exists()) {
+            const data = publicSnap.data();
+            setImageUrl(data.photo || "");
+            setDisplayName(data.name || authDisplayName);
             setBioOrAbout(data.bio || "");
             setFormats(data.formats || []);
-            setLocation(data.location || data.markets?.[0] || "");
+            setLocation(data.location || "");
             setDemoUrl(data.demoUrl || "");
             setAvailability(data.availability || "available");
             setAllowContact(data.allowContact !== false);
           } else {
-            setDisplayName(data.stationName || authDisplayName || "");
-            setCallLetters(data.callLetters || "");
-            setStationMarket(data.market || "");
-            setStationFormat(data.format || "CHR");
-            setBioOrAbout(data.about || "");
-            setWebsiteContactUrl(data.websiteContactUrl || "");
+            setDisplayName(authDisplayName);
+          }
+
+          if (privateSnap.exists()) {
+            setContactEmail(privateSnap.data().contactEmail || authEmail);
+          } else {
+            setContactEmail(authEmail);
           }
         } else {
-          // Pre-fill display name from user auth metadata for fresh profiles
-          setDisplayName(authDisplayName);
-        }
+          // Station accounts: 1-to-many model
+          let resolvedStationId = paramStationId;
+          
+          // If no stationId is provided, search if they already have stations
+          if (!resolvedStationId && action !== "new") {
+            // Check legacy profile first
+            const legacyRef = doc(db, "stationProfiles", targetUid);
+            const legacySnap = await getDoc(legacyRef);
+            if (legacySnap.exists()) {
+              resolvedStationId = targetUid;
+            } else {
+              // Check new profiles
+              const q = query(collection(db, "stationProfiles"), where("ownerUid", "==", targetUid));
+              const snap = await getDocs(q);
+              if (!snap.empty) {
+                // Default to first station found
+                resolvedStationId = snap.docs[0].id;
+              }
+            }
+          }
 
-        if (privateSnap.exists()) {
-          setContactEmail(privateSnap.data().contactEmail || authEmail);
-        } else {
-          setContactEmail(authEmail);
+          if (resolvedStationId) {
+            setStationId(resolvedStationId);
+            setIsEditMode(true);
+
+            // Fetch Station Profile
+            const publicDocRef = doc(db, "stationProfiles", resolvedStationId);
+            const publicSnap = await getDoc(publicDocRef);
+            
+            // Fetch Private Contact
+            const privateDocRef = doc(db, "stationProfiles", resolvedStationId, "private", "contact");
+            const privateSnap = await getDoc(privateDocRef);
+
+            if (publicSnap.exists()) {
+              const data = publicSnap.data();
+              
+              // Security check: must be owner or admin
+              const ownerUid = data.ownerUid || resolvedStationId;
+              if (ownerUid !== user.uid && !isAdmin) {
+                setErrorMessage("You do not have permission to edit this station profile.");
+                setLoading(false);
+                return;
+              }
+
+              setImageUrl(data.logo || "");
+              setDisplayName(data.stationName || authDisplayName);
+              setCallLetters(data.callLetters || "");
+              setStationMarket(data.market || "");
+              setStationFormat(data.format || "CHR");
+              setBioOrAbout(data.about || "");
+              setWebsiteContactUrl(data.websiteContactUrl || "");
+            }
+
+            if (privateSnap.exists()) {
+              setContactEmail(privateSnap.data().contactEmail || authEmail);
+            } else {
+              setContactEmail(authEmail);
+            }
+          } else {
+            // New Station Mode
+            setIsEditMode(false);
+            setStationId(null);
+            
+            // Reset fields to empty/default
+            setImageUrl("");
+            setDisplayName(authDisplayName);
+            setCallLetters("");
+            setStationMarket("");
+            setStationFormat("CHR");
+            setBioOrAbout("");
+            setWebsiteContactUrl("");
+            setContactEmail(authEmail);
+          }
         }
       } catch (err) {
         console.error("Error loading profile: ", err);
@@ -135,7 +205,7 @@ export default function EditProfile() {
     }
 
     loadProfileData();
-  }, [user, userDoc, targetUid]);
+  }, [user, userDoc, targetUid, searchParams]);
 
   // Handle image selection & upload
   const handleImageChange = async (e) => {
@@ -161,8 +231,17 @@ export default function EditProfile() {
     try {
       const currentTargetAccountType = targetAccountType || userDoc?.accountType;
       const isDJ = currentTargetAccountType === "dj";
-      const filename = isDJ ? "profile_photo" : "station_logo";
-      const storageRef = ref(storage, `users/${targetUid}/${filename}`);
+      
+      let resolvedStationId = stationId;
+      if (!isDJ && !resolvedStationId) {
+        const newDocRef = doc(collection(db, "stationProfiles"));
+        resolvedStationId = newDocRef.id;
+        setStationId(resolvedStationId);
+      }
+
+      const storageRef = isDJ
+        ? ref(storage, `users/${targetUid}/profile_photo`)
+        : ref(storage, `users/${targetUid}/stations/${resolvedStationId}/logo`);
 
       // Upload file to storage
       await uploadBytes(storageRef, file);
@@ -209,7 +288,16 @@ export default function EditProfile() {
       const currentTargetAccountType = targetAccountType || userDoc?.accountType;
       const isDJ = currentTargetAccountType === "dj";
       const collectionName = isDJ ? "djProfiles" : "stationProfiles";
-      const docId = targetUid;
+      
+      let docId = targetUid;
+      if (!isDJ) {
+        if (stationId) {
+          docId = stationId;
+        } else {
+          const newDocRef = doc(collection(db, "stationProfiles"));
+          docId = newDocRef.id;
+        }
+      }
 
       // 1. Write public profile document
       const publicData = isDJ
@@ -228,7 +316,9 @@ export default function EditProfile() {
           updatedAt: new Date()
         }
         : {
-          uid: docId,
+          stationId: docId,
+          ownerUid: targetUid,
+          uid: targetUid, // Legacy compatibility fallback
           stationName: displayName.trim(),
           callLetters: callLetters.trim().toUpperCase(),
           logo: imageUrl,
@@ -246,25 +336,26 @@ export default function EditProfile() {
       // 2. Write private contact email sub-collection document
       const contactData = {
         contactEmail: contactEmail.trim(),
+        ownerUid: targetUid, // Store here so firestore security rules can read it without parent lookup
         updatedAt: new Date()
       };
       await setDoc(doc(db, collectionName, docId, "private", "contact"), contactData, { merge: true });
 
       // 3. Mark account metadata collection profileComplete to true
-      await updateDoc(doc(db, "users", docId), {
+      await updateDoc(doc(db, "users", targetUid), {
         profileComplete: true,
-        displayName: displayName.trim()
+        displayName: isDJ ? displayName.trim() : userDoc?.displayName || displayName.trim()
       });
 
       setSuccessMessage("Profile saved successfully!");
       setInfoMessage("");
 
-      // Redirect user to their public profile view after a short delay
+      // Redirect user to their public profile/dashboard view after a short delay
       setTimeout(() => {
-        if (docId !== user.uid) {
+        if (isAdmin && paramUid) {
           navigate("/admin");
         } else {
-          const dest = isDJ ? `/djs/${user.uid}` : `/stations/${user.uid}`;
+          const dest = isDJ ? `/djs/${user.uid}` : `/dashboard`;
           navigate(dest);
         }
       }, 1500);
@@ -291,34 +382,57 @@ export default function EditProfile() {
     setSuccessMessage("");
 
     try {
-      const docId = user.uid;
+      const resolvedStationId = isDJ ? user.uid : (stationId || targetUid);
       const collectionName = isDJ ? "djProfiles" : "stationProfiles";
 
       // 1. Delete private contact email sub-collection document
-      await deleteDoc(doc(db, collectionName, docId, "private", "contact"));
+      await deleteDoc(doc(db, collectionName, resolvedStationId, "private", "contact"));
 
       // 2. Delete public profile document
-      await deleteDoc(doc(db, collectionName, docId));
+      await deleteDoc(doc(db, collectionName, resolvedStationId));
 
-      // 3. If station, delete all job postings
+      // 3. If station, delete all job postings for this station
       if (!isDJ) {
         const oppsRef = collection(db, "opportunities");
-        const oppsQuery = query(oppsRef, where("stationUid", "==", docId));
-        const oppsSnap = await getDocs(oppsQuery);
-        for (const d of oppsSnap.docs) {
+        
+        // Query new-style listings
+        const qNew = query(oppsRef, where("stationId", "==", resolvedStationId));
+        const newSnap = await getDocs(qNew);
+        for (const d of newSnap.docs) {
           await deleteDoc(d.ref);
+        }
+
+        // Query legacy-style listings if this was a legacy station ID (equal to owner's UID)
+        const isLegacyId = resolvedStationId === targetUid;
+        if (isLegacyId) {
+          const qLegacy = query(oppsRef, where("stationUid", "==", targetUid));
+          const legacySnap = await getDocs(qLegacy);
+          for (const d of legacySnap.docs) {
+            await deleteDoc(d.ref);
+          }
         }
       }
 
-      // 4. Reset profile completion status
-      await updateDoc(doc(db, "users", docId), {
-        profileComplete: false
-      });
+      // 4. Reset profile completion status only if no profiles remain
+      if (!isDJ) {
+        const qRemaining = query(collection(db, "stationProfiles"), where("ownerUid", "==", targetUid));
+        const remainingSnap = await getDocs(qRemaining);
+        const remainingCount = remainingSnap.docs.filter(d => d.id !== resolvedStationId).length;
+        if (remainingCount === 0) {
+          await updateDoc(doc(db, "users", targetUid), {
+            profileComplete: false
+          });
+        }
+      } else {
+        await updateDoc(doc(db, "users", targetUid), {
+          profileComplete: false
+        });
+      }
 
       setSuccessMessage("Your profile has been deleted successfully.");
 
       setTimeout(() => {
-        window.location.href = "/";
+        window.location.href = isDJ ? "/" : "/dashboard";
       }, 1500);
 
     } catch (err) {

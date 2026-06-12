@@ -255,7 +255,7 @@ export default function Opportunities() {
                     </span>
                     <div className="flex gap-3">
                       <Link
-                        to={`/stations/${opp.stationUid}`}
+                        to={`/stations/${opp.stationId || opp.stationUid}`}
                         className="px-3.5 py-1.5 border border-gray-300 hover:border-gray-400 text-gray-700 rounded-lg text-xs font-semibold transition-colors"
                       >
                         View Station
@@ -324,6 +324,7 @@ export default function Opportunities() {
             setSelectedOpp(null);
           }}
           recipientUid={selectedOpp.stationUid}
+          recipientStationId={selectedOpp.stationId || null}
           recipientType="station"
           recipientName={selectedOpp.stationName}
           opportunityTitle={selectedOpp.title}

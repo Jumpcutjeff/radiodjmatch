@@ -91,7 +91,7 @@ function App() {
             }
           />
           <Route
-            path="/stations/:uid"
+            path="/stations/:stationId"
             element={
               <ProtectedRoute>
                 <StationProfile />

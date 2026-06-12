@@ -29,11 +29,16 @@ exports.sendContactMessage = onDocumentCreated("contactMessages/{messageId}", as
     }
     const userMeta = userSnap.data();
     const collectionName = userMeta.accountType === "dj" ? "djProfiles" : "stationProfiles";
+    const isStation = userMeta.accountType === "station";
+    const recipientStationId = data.recipientStationId;
+
+    // Use recipientStationId for stations (if present) for multi-station support, fallback to recipientUid
+    const targetDocId = (isStation && recipientStationId) ? recipientStationId : recipientUid;
 
     // 2. Fetch the target contact email from the private sub-collection
     const privateSnap = await db
       .collection(collectionName)
-      .doc(recipientUid)
+      .doc(targetDocId)
       .collection("private")
       .doc("contact")
       .get();
@@ -146,24 +151,50 @@ exports.deleteUserData = functions.region("us-central1").auth.user().onDelete(as
     if (userSnap.exists) {
       const userData = userSnap.data();
       const isDJ = userData.accountType === "dj";
-      const profileCollection = isDJ ? "djProfiles" : "stationProfiles";
+      if (isDJ) {
+        // DJs (1-to-1)
+        await db.collection("djProfiles").doc(uid).collection("private").doc("contact").delete();
+        await db.collection("djProfiles").doc(uid).delete();
+        console.log(`Successfully purged DJ profile for UID: ${uid}`);
+      } else {
+        // Stations (1-to-many)
+        const stationsQuery = db.collection("stationProfiles").where("ownerUid", "==", uid);
+        const stationsSnap = await stationsQuery.get();
+        
+        const stationDocIds = new Set();
+        stationsSnap.forEach((doc) => {
+          stationDocIds.add(doc.id);
+        });
+        
+        // Include legacy fallback doc ID
+        stationDocIds.add(uid);
 
-      // 1. Delete private email sub-collection document
-      await db.collection(profileCollection).doc(uid).collection("private").doc("contact").delete();
+        const batch = db.batch();
+        for (const docId of stationDocIds) {
+          // Delete private contact
+          const privateContactRef = db.collection("stationProfiles").doc(docId).collection("private").doc("contact");
+          const privateSnap = await privateContactRef.get();
+          if (privateSnap.exists) {
+            batch.delete(privateContactRef);
+          }
+          
+          // Delete station profile
+          const stationRef = db.collection("stationProfiles").doc(docId);
+          const stationSnap = await stationRef.get();
+          if (stationSnap.exists) {
+            batch.delete(stationRef);
+          }
+        }
 
-      // 2. Delete public profile details
-      await db.collection(profileCollection).doc(uid).delete();
-
-      // 3. If station user, delete all their opportunities postings
-      if (!isDJ) {
+        // Delete all opportunities associated with this owner
         const oppsQuery = db.collection("opportunities").where("stationUid", "==", uid);
         const oppsSnap = await oppsQuery.get();
-        const batch = db.batch();
         oppsSnap.forEach((doc) => {
           batch.delete(doc.ref);
         });
+
         await batch.commit();
-        console.log(`Successfully purged all job opportunities for station UID: ${uid}`);
+        console.log(`Successfully purged all stations and opportunities for owner UID: ${uid}`);
       }
     }
 

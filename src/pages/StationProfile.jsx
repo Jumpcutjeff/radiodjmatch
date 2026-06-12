@@ -8,10 +8,9 @@ import ContactModal from "../components/ContactModal";
 import { Building2, MapPin, Radio, Globe, Mail, ChevronLeft, Briefcase, Edit, X } from "lucide-react";
 
 export default function StationProfile() {
-  const { uid } = useParams();
+  const { stationId } = useParams();
   const navigate = useNavigate();
   const { user } = useAuth();
-  const isOwner = user && user.uid === uid;
 
   const [profile, setProfile] = useState(null);
   const [opportunities, setOpportunities] = useState([]);
@@ -22,6 +21,8 @@ export default function StationProfile() {
   const [oppDetailsModalOpen, setOppDetailsModalOpen] = useState(false);
   const [contactOppTitle, setContactOppTitle] = useState(null);
 
+  const isOwner = user && (stationId === user.uid || (profile && profile.ownerUid === user.uid));
+
   const handleViewOppClick = (opp) => {
     setSelectedOpp(opp);
     setOppDetailsModalOpen(true);
@@ -29,15 +30,17 @@ export default function StationProfile() {
 
   useEffect(() => {
     async function fetchStationData() {
-      if (!uid) return;
+      if (!stationId) return;
 
       try {
         // 1. Fetch Station Profile
-        const docRef = doc(db, "stationProfiles", uid);
+        const docRef = doc(db, "stationProfiles", stationId);
         const docSnap = await getDoc(docRef);
 
+        let profileData = null;
         if (docSnap.exists()) {
-          setProfile(docSnap.data());
+          profileData = docSnap.data();
+          setProfile(profileData);
         } else {
           setError("This Radio Station Profile does not exist or hasn't been created yet.");
           setLoading(false);
@@ -46,14 +49,25 @@ export default function StationProfile() {
 
         // 2. Fetch Station's Active Opportunities
         const oppsRef = collection(db, "opportunities");
-        const oppsQuery = query(
-          oppsRef,
-          where("stationUid", "==", uid),
-          where("status", "==", "active")
-        );
-        const oppsSnap = await getDocs(oppsQuery);
-        const oppsList = oppsSnap.docs
-          .map((doc) => ({ id: doc.id, ...doc.data() }))
+        const qNew = query(oppsRef, where("stationId", "==", stationId), where("status", "==", "active"));
+        
+        let snaps = [await getDocs(qNew)];
+        
+        // If this is a legacy station (document ID is owner's uid)
+        const isLegacyId = !profileData.ownerUid || profileData.ownerUid === stationId;
+        if (isLegacyId) {
+          const qLegacy = query(oppsRef, where("stationUid", "==", stationId), where("status", "==", "active"));
+          snaps.push(await getDocs(qLegacy));
+        }
+
+        const mergedMap = new Map();
+        snaps.forEach(snap => {
+          snap.docs.forEach(doc => {
+            mergedMap.set(doc.id, { id: doc.id, ...doc.data() });
+          });
+        });
+
+        const oppsList = Array.from(mergedMap.values())
           .sort((a, b) => {
             const dateA = a.createdAt?.toMillis ? a.createdAt.toMillis() : 0;
             const dateB = b.createdAt?.toMillis ? b.createdAt.toMillis() : 0;
@@ -70,7 +84,7 @@ export default function StationProfile() {
     }
 
     fetchStationData();
-  }, [uid]);
+  }, [stationId]);
 
   const handleContactClick = () => {
     setContactOppTitle(null);
@@ -144,7 +158,7 @@ export default function StationProfile() {
                   )}
                   {isOwner && (
                     <Link
-                      to="/profile/edit"
+                      to={`/profile/edit?stationId=${stationId}`}
                       className="inline-flex items-center gap-1 px-3 py-1 border border-gray-300 hover:border-accent-red hover:text-accent-red rounded-lg text-xs font-semibold transition-colors cursor-pointer text-gray-500 bg-white"
                     >
                       <Edit size={12} />
@@ -281,7 +295,8 @@ export default function StationProfile() {
           setContactModalOpen(false);
           setContactOppTitle(null);
         }}
-        recipientUid={uid}
+        recipientUid={profile.ownerUid || stationId}
+        recipientStationId={stationId}
         recipientType="station"
         recipientName={profile.stationName}
         opportunityTitle={contactOppTitle}

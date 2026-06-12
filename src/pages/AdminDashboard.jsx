@@ -129,31 +129,61 @@ export default function AdminDashboard() {
     try {
       setLoading(true);
       const isDJ = type === "dj";
-      const profileCollection = isDJ ? "djProfiles" : "stationProfiles";
 
-      // 1. Delete private email sub-collection document
-      await deleteDoc(doc(db, profileCollection, uid, "private", "contact"));
+      if (isDJ) {
+        const profileCollection = "djProfiles";
+        // 1. Delete private email sub-collection document
+        await deleteDoc(doc(db, profileCollection, uid, "private", "contact"));
+        // 2. Delete public profile details
+        await deleteDoc(doc(db, profileCollection, uid));
+        // 3. Reset profile completion status
+        await updateDoc(doc(db, "users", uid), {
+          profileComplete: false
+        });
+      } else {
+        const targetStationId = uid;
+        const stationDoc = stations.find(s => s.uid === targetStationId);
+        const ownerUid = (stationDoc && stationDoc.ownerUid) ? stationDoc.ownerUid : targetStationId;
 
-      // 2. Delete public profile details
-      await deleteDoc(doc(db, profileCollection, uid));
+        // 1. Delete private contact details
+        await deleteDoc(doc(db, "stationProfiles", targetStationId, "private", "contact"));
+        
+        // 2. Delete station profile document
+        await deleteDoc(doc(db, "stationProfiles", targetStationId));
 
-      // 3. If station, delete all opportunities
-      if (!isDJ) {
-        const oppsQuery = query(collection(db, "opportunities"), where("stationUid", "==", uid));
-        const oppsSnap = await getDocs(oppsQuery);
+        // 3. Delete all opportunities posted under this station profile
+        const oppsRef = collection(db, "opportunities");
+        
+        const qNew = query(oppsRef, where("stationId", "==", targetStationId));
+        const newSnap = await getDocs(qNew);
         const batch = writeBatch(db);
-        oppsSnap.forEach((doc) => {
+        newSnap.forEach((doc) => {
           batch.delete(doc.ref);
         });
-        await batch.commit();
-        // Remove deleted opportunities from state
-        setOpportunities(opportunities.filter(o => o.stationUid !== uid));
-      }
 
-      // 4. Mark account metadata collection complete flag back to false
-      await updateDoc(doc(db, "users", uid), {
-        profileComplete: false
-      });
+        // Legacy fallback
+        if (targetStationId === ownerUid) {
+          const qLegacy = query(oppsRef, where("stationUid", "==", ownerUid));
+          const legacySnap = await getDocs(qLegacy);
+          legacySnap.forEach((doc) => {
+            batch.delete(doc.ref);
+          });
+        }
+        await batch.commit();
+
+        // 4. Reset owner profileComplete if no stations left
+        const qRemaining = query(collection(db, "stationProfiles"), where("ownerUid", "==", ownerUid));
+        const remainingSnap = await getDocs(qRemaining);
+        const remainingCount = remainingSnap.docs.filter(d => d.id !== targetStationId).length;
+        if (remainingCount === 0) {
+          await updateDoc(doc(db, "users", ownerUid), {
+            profileComplete: false
+          });
+        }
+
+        // Update local opportunities list
+        setOpportunities(opportunities.filter(o => o.stationId !== targetStationId && o.stationUid !== ownerUid));
+      }
 
       // Reload directories
       await fetchData();
@@ -460,7 +490,7 @@ export default function AdminDashboard() {
                                 <Eye size={14} />
                               </Link>
                               <Link
-                                to={`/profile/edit?uid=${station.uid}`}
+                                to={`/profile/edit?stationId=${station.uid}&uid=${station.ownerUid || station.uid}`}
                                 title="Edit profile"
                                 className="p-1.5 hover:bg-gray-100 text-gray-600 hover:text-blue-600 rounded-lg transition-colors"
                               >

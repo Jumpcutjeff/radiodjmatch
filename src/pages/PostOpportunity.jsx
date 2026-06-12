@@ -2,7 +2,7 @@ import React, { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { db } from "../firebase";
-import { collection, addDoc } from "firebase/firestore";
+import { collection, addDoc, query, where, getDocs, doc, getDoc } from "firebase/firestore";
 import { Radio, AlertCircle, FileText, ArrowLeft } from "lucide-react";
 
 const FORMAT_OPTIONS = [
@@ -45,13 +45,66 @@ export default function PostOpportunity() {
   const [description, setDescription] = useState("");
   const [compensation, setCompensation] = useState("paid");
 
+  const [stations, setStations] = useState([]);
+  const [selectedStationId, setSelectedStationId] = useState("");
+  const [stationsLoading, setStationsLoading] = useState(true);
+
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    async function fetchStations() {
+      if (!user) return;
+      try {
+        const q = query(
+          collection(db, "stationProfiles"),
+          where("ownerUid", "==", user.uid)
+        );
+        const snap = await getDocs(q);
+        let list = snap.docs.map(doc => ({ stationId: doc.id, ...doc.data() }));
+
+        // Include legacy fallback station if exists
+        const legacyRef = doc(db, "stationProfiles", user.uid);
+        const legacySnap = await getDoc(legacyRef);
+        if (legacySnap.exists() && !list.some(s => s.stationId === user.uid)) {
+          list.push({ stationId: user.uid, ...legacySnap.data() });
+        }
+
+        setStations(list);
+        if (list.length > 0) {
+          setSelectedStationId(list[0].stationId);
+          setMarket(list[0].market || "");
+          setFormat(list[0].format || "CHR");
+        }
+      } catch (err) {
+        console.error("Error loading station profiles:", err);
+        setError("Failed to load your station profiles.");
+      } finally {
+        setStationsLoading(false);
+      }
+    }
+    fetchStations();
+  }, [user]);
+
+  const handleStationChange = (stationId) => {
+    setSelectedStationId(stationId);
+    const station = stations.find(s => s.stationId === stationId);
+    if (station) {
+      setMarket(station.market || "");
+      setFormat(station.format || "CHR");
+    }
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError("");
     setLoading(true);
+
+    if (!selectedStationId) {
+      setError("Please select a radio station.");
+      setLoading(false);
+      return;
+    }
 
     if (!title.trim()) {
       setError("Opportunity Title is required.");
@@ -71,11 +124,19 @@ export default function PostOpportunity() {
       return;
     }
 
+    const selectedStation = stations.find(s => s.stationId === selectedStationId);
+    if (!selectedStation) {
+      setError("The selected radio station does not exist.");
+      setLoading(false);
+      return;
+    }
+
     try {
       const oppData = {
+        stationId: selectedStationId,
         stationUid: user.uid,
-        stationName: userDoc.displayName || "Unknown Station",
-        callLetters: userDoc.callLetters || "",
+        stationName: selectedStation.stationName || "Unknown Station",
+        callLetters: selectedStation.callLetters || "",
         market: market.trim(),
         format,
         jobType,
@@ -127,35 +188,75 @@ export default function PostOpportunity() {
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="p-6 sm:p-8 space-y-6">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
-            {/* Title */}
-            <div className="sm:col-span-2">
-              <label htmlFor="title" className="block text-sm font-medium text-gray-700">
-                Opportunity Title
-              </label>
-              <input
-                id="title"
-                type="text"
-                required
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-lg shadow-sm focus:outline-none focus:ring-accent-red focus:border-accent-red text-sm"
-                placeholder="e.g. Morning Drive Co-Host, Afternoon Voice Tracker"
-              />
-            </div>
-
-            {/* Job Type Dropdown */}
-            <div>
-              <label htmlFor="jobType" className="block text-sm font-medium text-gray-700">
-                Job Type
-              </label>
-              <select
-                id="jobType"
-                value={jobType}
-                onChange={(e) => setJobType(e.target.value)}
-                className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-lg shadow-sm focus:outline-none focus:ring-accent-red focus:border-accent-red text-sm bg-white"
+        {stationsLoading ? (
+          <div className="flex items-center justify-center py-16">
+            <div className="animate-spin rounded-full h-8 w-8 border-t-2 border-b-2 border-accent-red"></div>
+          </div>
+        ) : stations.length === 0 ? (
+          <div className="p-8 text-center space-y-4">
+            <AlertCircle className="mx-auto h-12 w-12 text-red-550" />
+            <h2 className="text-lg font-bold text-primary-navy font-display">No Registered Stations Found</h2>
+            <p className="text-sm text-gray-500 max-w-md mx-auto leading-relaxed">
+              You must register at least one radio station profile under your account before you can list job opportunities.
+            </p>
+            <div className="pt-2">
+              <Link
+                to="/profile/edit?action=new"
+                className="inline-flex px-4 py-2 bg-accent-red hover:bg-red-700 text-white rounded-lg text-xs font-semibold shadow-xs"
               >
+                Register a Station Profile
+              </Link>
+            </div>
+          </div>
+        ) : (
+          <form onSubmit={handleSubmit} className="p-6 sm:p-8 space-y-6">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
+              {/* Select Radio Station */}
+              <div className="sm:col-span-2">
+                <label htmlFor="stationSelect" className="block text-sm font-medium text-gray-700">
+                  Select Radio Station
+                </label>
+                <select
+                  id="stationSelect"
+                  value={selectedStationId}
+                  onChange={(e) => handleStationChange(e.target.value)}
+                  className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-lg shadow-sm focus:outline-none focus:ring-accent-red focus:border-accent-red text-sm bg-white"
+                >
+                  {stations.map((s) => (
+                    <option key={s.stationId} value={s.stationId}>
+                      {s.stationName} {s.callLetters ? `(${s.callLetters})` : ""} — {s.market}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Title */}
+              <div className="sm:col-span-2">
+                <label htmlFor="title" className="block text-sm font-medium text-gray-700">
+                  Opportunity Title
+                </label>
+                <input
+                  id="title"
+                  type="text"
+                  required
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-lg shadow-sm focus:outline-none focus:ring-accent-red focus:border-accent-red text-sm"
+                  placeholder="e.g. Morning Drive Co-Host, Afternoon Voice Tracker"
+                />
+              </div>
+
+              {/* Job Type Dropdown */}
+              <div>
+                <label htmlFor="jobType" className="block text-sm font-medium text-gray-700">
+                  Job Type
+                </label>
+                <select
+                  id="jobType"
+                  value={jobType}
+                  onChange={(e) => setJobType(e.target.value)}
+                  className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-lg shadow-sm focus:outline-none focus:ring-accent-red focus:border-accent-red text-sm bg-white"
+                >
                 {JOB_TYPES.map((t) => (
                   <option key={t.value} value={t.value}>
                     {t.label}
@@ -250,6 +351,7 @@ export default function PostOpportunity() {
             </button>
           </div>
         </form>
+        )}
       </div>
     </div>
   );
